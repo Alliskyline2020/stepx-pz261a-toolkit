@@ -1,0 +1,36 @@
+# binaries / captures / huge artifacts — never publish
+*.apk
+*.img
+*.ko
+*.so
+*.zip
+*.tar
+*.tar.*
+*.br
+*.dex
+*.jar
+
+# local dumps and analysis output
+images/
+dump/
+jadx-out/
+ghidra-out/
+ghidra-proj/
+logs/
+*.log
+kallsyms*
+frp_orig.img
+
+# credentials / secrets
+.env
+*.token
+token*
+secrets*
+*.pem
+*.jks
+*.keystore
+
+# OS noise
+Thumbs.db
+desktop.ini
+.DS_Store
