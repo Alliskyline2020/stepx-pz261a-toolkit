@@ -69,3 +69,11 @@
 | `D:\re-tools\jadx-out\`、`D:\re-tools\ghidra-out\` | 反编译产物 |
 | `D:\re-tools\incoming\` | 待分析 APK 及其解包资产（oneroot、gbl_root_canoe 源码等） |
 | `安装APK.bat` | 绕过 secure-FRP 的 adb 安装脚本 |
+
+## 4. 2026-12-01 状态更新：原生 GMS 已打通
+
+- `scripts/device/stepx-kit/kit.sh`：临时 root 之后一条命令搞定 GMS（HAL 补丁现场生成 + 整目录 bind MTG 三件套 + sysconfig + 重启 framework）。详见 `docs/GMS-SOLUTION.md`。
+- 三个根因：① vendor audio HAL 运行时重启在 `gsl_spf_ss_state_init` 放弃 → 3 条指令补丁；② overlayfs+逐文件 bind 让 system_server 读到 0 字节白名单 → 改整目录 bind；③ LiteGapps 白名单包名写错 + 缺 sysconfig 豁免 → 换 MindTheGapps 16 并挂 sysconfig。
+- `app/`：StepX Kit APK（纯 Java，aapt2+javac+d8 直接构建），一键：装管理器 → Shizuku 点火 → 套件 → GMS。App 域（untrusted_app）打不开 `/dev/uhid`，点火必须 shell 域（Shizuku 或 adb）。
+- Mac：`scripts/mac/install-launch-agent.sh` 插线自动；Windows 仍用 `oneroot-run.ps1` + `adb shell su -c sh kit.sh all`。
+- 教训：调试 GMS 期间盯着 `logcat -b crash`，连续 5 次启动崩溃会触发 Rescue Party 强制重启（级别升高会清权限/数据）。

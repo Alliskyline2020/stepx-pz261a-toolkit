@@ -34,3 +34,12 @@ secrets*
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# stepx-kit / app build artifacts and bundled binaries (never commit)
+app/vendor/
+app/build/
+dist/
+*.apk
+*.dex
+.DS_Store
+app/libs/
