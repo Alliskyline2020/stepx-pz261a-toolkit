@@ -36,7 +36,7 @@ aapt2 compile --dir "$APP/res" -o "$B/res.zip"
 aapt2 link -o "$B/base.apk" -I "$PLAT" --manifest "$APP/AndroidManifest.xml" -R "$B/res.zip" --auto-add-overlay
 # --- shizuku libs (Apache-2.0, Maven Central)，缺则经代理下载 ---
 mkdir -p "$APP/libs"
-for a in api provider; do
+for a in api aidl shared provider; do
   if [ ! -f "$APP/libs/shizuku-$a.jar" ]; then
     curl -sSL -m 120 ${https_proxy:+-x "$https_proxy"} -o "$B/$a.aar" "https://repo1.maven.org/maven2/dev/rikka/shizuku/$a/13.1.5/$a-13.1.5.aar"
     unzip -q -o "$B/$a.aar" classes.jar -d "$B/$a" && cp "$B/$a/classes.jar" "$APP/libs/shizuku-$a.jar"
@@ -46,10 +46,10 @@ done
 [ -f "$APP/vendor/r8/r8.jar" ] || { mkdir -p "$APP/vendor/r8"; curl -sSL -m 300 ${https_proxy:+-x "$https_proxy"} -o "$APP/vendor/r8/r8.jar" "https://dl.google.com/dl/android/maven2/com/android/tools/r8/8.3.37/r8-8.3.37.jar"; }
 mkdir -p "$B/gen"; aidl --lang java -I "$APP/src" -o "$B/gen" "$APP/src/com/alliskyline/stepxkit/IStepXShell.aidl"
 find "$APP/src" "$B/gen" -name '*.java' > "$B/sources.txt"
-CP="$PLAT:$APP/libs/shizuku-api.jar:$APP/libs/shizuku-provider.jar"
+CP="$PLAT:$APP/libs/shizuku-api.jar:$APP/libs/shizuku-aidl.jar:$APP/libs/shizuku-shared.jar:$APP/libs/shizuku-provider.jar"
 javac --release 11 -encoding UTF-8 -classpath "$CP" -d "$B/obj" @"$B/sources.txt"
-# 把 shizuku 的 class 并进同一个 jar（d8 3.3 单独喂这两个 jar 会 NPE）
-(cd "$B/obj" && unzip -q -o "$APP/libs/shizuku-api.jar" -x 'META-INF/*' && unzip -q -o "$APP/libs/shizuku-provider.jar" -x 'META-INF/*' && jar cf "$B/classes.jar" .)
+# 把 shizuku 的 api/aidl/shared/provider 四个制品的 class 并进同一个 jar（api 依赖 aidl+shared，缺 aidl 则运行时 NoClassDefFoundError: moe.shizuku.server.*）
+(cd "$B/obj" && for a in api aidl shared provider; do unzip -q -o "$APP/libs/shizuku-$a.jar" -x 'META-INF/*'; done && jar cf "$B/classes.jar" .)
 # SDK 33 自带的 d8 3.3 处理 Shizuku 的 class 会 NPE，优先用 app/vendor/r8/r8.jar 里的新版 D8（见 README）
 if [ -f "$APP/vendor/r8/r8.jar" ]; then java -cp "$APP/vendor/r8/r8.jar" com.android.tools.r8.D8 --release --min-api 30 --lib "$PLAT" --output "$B/dex" "$B/classes.jar"
 else d8 --release --min-api 30 --lib "$PLAT" --output "$B/dex" "$B/classes.jar"; fi
