@@ -2,7 +2,7 @@
 # build.sh —— 用 SDK 自带工具（aapt2 + javac + d8 + apksigner）直接构建 StepXKit.apk，不依赖 Gradle
 # 用法：bash app/build.sh
 # 需要：ANDROID_HOME（或 ~/Library/Android/sdk）含 build-tools 与 platforms/android-33；JDK 17+（默认 /opt/homebrew/opt/openjdk）
-# 二进制来源（不入库，见 app/.gitignore）：app/vendor/gms/（MindTheGapps 三件套）、app/vendor/oneroot/（oneroot 套件含 exp）
+# 二进制来源：仓库 packages/（GMS 三件套、SukiSU Nova、oneroot 套件）；R8 / Shizuku 库按需自动下载到 app/vendor/r8 与 app/libs
 set -euo pipefail
 APP="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$APP/.." && pwd)"
 SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
@@ -12,24 +12,25 @@ JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/H
 export PATH="$JAVA_HOME/bin:$BT:$PATH"
 echo "build-tools: $BT"; echo "jdk: $JAVA_HOME"; javac -version
 
-[ -f "$APP/vendor/gms/product/priv-app/GmsCore/GmsCore.apk" ] || { echo "缺少 app/vendor/gms（MindTheGapps 三件套），见 README"; exit 1; }
-[ -f "$APP/vendor/oneroot/exp" ] || { echo "缺少 app/vendor/oneroot/exp，见 README"; exit 1; }
+PKG="$ROOT/packages"; bash "$PKG/assemble.sh" >/dev/null   # 重组被切分的 GmsCore.apk
+[ -f "$PKG/gms/product/priv-app/Phonesky/Phonesky.apk" ] || { echo "packages/ 不完整，见 README §7"; exit 1; }
+[ -f "$PKG/oneroot/exp" ] || { echo "packages/oneroot 缺失，见 README §7"; exit 1; }
 
 B="$APP/build"; rm -rf "$B"; mkdir -p "$B/apk/assets/kit/gms" "$B/apk/assets/oneroot" "$B/apk/lib/arm64-v8a" "$B/obj" "$B/dex" "$ROOT/dist"
 # --- assets ---
 cp "$ROOT/scripts/device/stepx-kit/kit.sh" "$APP/assets/kit/install.sh" "$B/apk/assets/kit/"
 cp -a "$ROOT/scripts/device/stepx-kit/gms/." "$B/apk/assets/kit/gms/"
-cp -a "$APP/vendor/gms/." "$B/apk/assets/gms/"
-[ -f "$APP/vendor/sukisu-nova.apk" ] && { mkdir -p "$B/apk/assets/manager"; cp -f "$APP/vendor/sukisu-nova.apk" "$B/apk/assets/manager/sukisu-nova.apk"; } || echo "WARN: app/vendor/sukisu-nova.apk missing (manager not bundled)"
+cp -a "$PKG/gms/." "$B/apk/assets/gms/"; rm -f "$B"/apk/assets/gms/product/priv-app/GmsCore/GmsCore.apk.part-*
+mkdir -p "$B/apk/assets/manager"; cp -f "$PKG/manager/sukisu-nova.apk" "$B/apk/assets/manager/"
 # oneroot 套件：让 one.sh 允许覆盖 D / EXP / LOG，便于在 App 进程内实验
-cp -a "$APP/vendor/oneroot/." "$B/apk/assets/oneroot/"
+cp -a "$PKG/oneroot/." "$B/apk/assets/oneroot/"
 sed -i.bak -e 's#^D=/data/local/tmp/oneroot#D=${D:-/data/local/tmp/oneroot}#' \
            -e 's#^LOG=/sdcard/Download/DSH-Go/nova-exp.log#LOG=${LOG:-/sdcard/Download/DSH-Go/nova-exp.log}#' \
            -e 's#^: > "\$LOG" 2>/dev/null#mkdir -p "$(dirname "$LOG")" 2>/dev/null; : > "$LOG" 2>/dev/null#' \
            -e 's#timeout 180 \./exp #timeout 180 "${EXP:-./exp}" #' "$B/apk/assets/oneroot/one.sh"
 rm -f "$B/apk/assets/oneroot/one.sh.bak"
 grep -q 'D=${D:-' "$B/apk/assets/oneroot/one.sh" || { echo "one.sh 补丁失败"; exit 1; }
-cp "$APP/vendor/oneroot/exp" "$B/apk/lib/arm64-v8a/libstepx_exp.so"   # App 数据目录禁止 exec，必须走 nativeLibraryDir
+cp "$PKG/oneroot/exp" "$B/apk/lib/arm64-v8a/libstepx_exp.so"   # App 数据目录禁止 exec，必须走 nativeLibraryDir
 # --- resources + manifest ---
 aapt2 compile --dir "$APP/res" -o "$B/res.zip"
 aapt2 link -o "$B/base.apk" -I "$PLAT" --manifest "$APP/AndroidManifest.xml" -R "$B/res.zip" --auto-add-overlay

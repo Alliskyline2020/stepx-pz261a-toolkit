@@ -39,7 +39,8 @@ desktop.ini
 app/vendor/
 app/build/
 dist/
-*.apk
 *.dex
 .DS_Store
 app/libs/
+# 重组产物（分片在库里，完整文件本地生成）
+packages/gms/product/priv-app/GmsCore/GmsCore.apk

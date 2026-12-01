@@ -1,12 +1,13 @@
 #!/bin/bash
 # push-kit.sh —— 把 stepx-kit（脚本 + GMS 包）安装到手机 /data/local/tmp/stepx-kit/
 # 用法：bash scripts/mac/push-kit.sh [serial]
-# 需要：手机已 root（ksu su 可用）；GMS 二进制已放在 app/vendor/gms/（见 README）
+# 需要：手机已 root（ksu su 可用）；GMS 二进制来自仓库 packages/gms
 set -u
 SER="${1:-ZYPZ261A01M68R0002G}"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-KIT="$ROOT/scripts/device/stepx-kit"; GMSBIN="$ROOT/app/vendor/gms"
-[ -f "$GMSBIN/product/priv-app/GmsCore/GmsCore.apk" ] || { echo "GMS binaries missing under $GMSBIN (download from the release, see README)"; exit 1; }
+KIT="$ROOT/scripts/device/stepx-kit"; GMSBIN="$ROOT/packages/gms"
+bash "$ROOT/packages/assemble.sh" >/dev/null
+[ -f "$GMSBIN/product/priv-app/GmsCore/GmsCore.apk" ] || { echo "packages/gms 不完整，见 README §7"; exit 1; }
 STAGE=/data/local/tmp/stepx-kit-stage
 adb -s "$SER" shell "rm -rf $STAGE; mkdir -p $STAGE/gms" >/dev/null
 ( cd "$KIT" && tar cf - kit.sh gms ) | adb -s "$SER" shell "cd $STAGE && tar xf -" 2>/dev/null

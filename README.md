@@ -2,7 +2,7 @@
 
 StepX PZ261A（STEPX Neo，代号 `pandora`，平台 `canoe`，SoC SM8845 / Snapdragon 8 Gen 5，Android 16）的**临时 root + 原生 GMS** 一体化方案与设备研究脚本。
 
-本仓库只包含脚本、源码与文档，**不包含**任何 exploit 二进制、内核模块、boot 镜像、kallsyms 或 APK 资产（见 §7 的获取方式）。
+本仓库包含脚本、源码、文档，以及方案所需的安装包与套件（`packages/`）；**不包含**内核模块、boot 镜像或 kallsyms。
 
 > 用途：在**自己拥有**的设备上做安全研究、设备维护与取证导出。请勿用于未授权设备。
 
@@ -141,17 +141,11 @@ bash app/build.sh      # → dist/StepXKit.apk（约 300 MB）
 
 ---
 
-## 7. 二进制获取（不入库）
+## 7. 安装包与套件（`packages/`）
 
-| 文件 | 来源 | 放到 |
-| --- | --- | --- |
-| MindTheGapps 16.0.0 arm64（2026-10-23）三件套 | MindTheGapps 发布包，取 `GmsCore.apk`、`Phonesky.apk`、`GoogleServicesFramework.apk`；或本仓库 Release 的 `stepx-kit-gms-mtg.zip` | `app/vendor/gms/product/priv-app/…`、`app/vendor/gms/system_ext/priv-app/…`（或解压到 `/data/local/tmp/stepx-kit/gms/`） |
-| SukiSU Nova v3.0.0 管理器 | SukiSU Nova Releases（`sukisu-nova.apk`） | `app/vendor/sukisu-nova.apk` |
-| oneroot 套件（`exp` 等） | 自己的提权套件 | `app/vendor/oneroot/` |
-| Shizuku api/provider 13.1.5 | Maven Central（build.sh 自动下载） | `app/libs/` |
-| R8/D8 8.3.37 | Google Maven（build.sh 自动下载；SDK 33 的 d8 处理 Shizuku 会 NPE） | `app/vendor/r8/r8.jar` |
+方案所需的安装包随仓库分发（`packages/README.md`）：MindTheGapps 16.0.0 三件套（GmsCore 196 MB 因 GitHub 单文件限制切成 3 段，`packages/assemble.sh` 重组）、Google Play 商店、GSF、SukiSU Nova 管理器、oneroot 套件（`exp` 等）。构建 APK 用 `app/build.sh`，推送 GMS 到手机用 `scripts/mac/push-kit.sh`。R8 8.3.37 与 Shizuku api/provider 由 `build.sh` 按需自动下载（不入库）。
 
----
+Release 另附：`StepXKit.apk`（内置以上全部）、`stepx-kit-gms-mtg.zip`、`sukisu-nova.apk`。
 
 ## 8. 研究结论摘要（2026-12-01）
 
