@@ -107,7 +107,6 @@ public class MainActivity extends Activity {
         root.addView(logCard);
 
         appendLog("StepX Kit 启动\n");
-        AutoJob.schedule(this);   // 持久化 job：BOOT_COMPLETED 被 StepOS 自启动管理拦截时的兜底
         refresh();
     }
 
@@ -525,7 +524,7 @@ public class MainActivity extends Activity {
             statusLine.setTextColor(root && gms && !gmsDisabled ? GREEN : root ? 0xFFF59E0B : RED);
             String hint;
             if (!appInstalled(MGR)) hint = "下一步：按「获取临时 root」安装 SukiSU Nova 管理器并点火。";
-            else if (gms && root) hint = "一切就绪 ✅ 每次开机解锁后会自动：本机 adb 回环 → 点火 → GMS（会弹一次「允许 USB 调试？」，点允许即可）。也可手动按右侧「安装 GMS」。" + (appSu ? "" : "　提示：在 SukiSU Nova 里给 StepX Kit 开 su，状态会更准。");
+            else if (gms && root) hint = "一切就绪 ✅ 开机自启由 Termux 负责（方案 B，见 README §5）。本 App 只在需要手动操作时用：重启后按左「获取临时 root」→ 右「安装 GMS」。" + (appSu ? "" : "　提示：在 SukiSU Nova 里给 StepX Kit 开 su，状态会更准。");
             else if (!root) hint = Loopback.configured() ? "下一步：按「获取临时 root」点火（经本机 adb 回环，会弹一次授权；点火期间不要碰屏幕）。开机后也会自动做。" : Shizuku.pingBinder() ? "下一步：按「获取临时 root」点火（经 Shizuku，不要碰屏幕）。" : "下一步：本机 adb 回环不可用（" + Loopback.lastError + "）；可启动 Shizuku 或用电脑 adb 点火，然后按「获取临时 root」。";
             else if (gmsDisabled) hint = "三件套已被禁用（启动器看不到 Play 商店）：按「安装 GMS」会直接重新启用，不重启界面。";
             else hint = "已有 root：按「安装 GMS」挂载 Google 服务（会弹一次授权；约 1 分钟，手机会重启界面一次）。";

@@ -43,11 +43,10 @@ root 来路（点火必须以 shell 域运行，因为 `/dev/uhid` 只对 shell/
 | 方式 | 适用 | 自动化 |
 | --- | --- | --- |
 | **方案 B：Termux 自启**（12-02 起，推荐） | 无电脑、无 StepX Kit APK、不受 StepOS 自启动白名单管辖。Termux:Boot 在 BOOT_COMPLETED 跑 `selfroot.sh`：本机 adb 回环拿 shell → 点火 → `kit.sh gms` | **全自动**（首次部署用电脑跑一次 `scripts/mac/termux-install.sh`） |
-| **方案 A：StepX Kit APK 开机自启** | 同上，但走 APK 的 BootReceiver + 前台服务。需在 StepOS「自启动管理」给 StepX Kit 开白名单，否则 BOOT_COMPLETED 被拦 | 全自动（和方案 B **二选一**，同时开会撞车） |
 | **StepX Kit APK → 两个按钮** | 手动：释放资源 → 装 SukiSU Nova → 点火；安装 GMS（带实时进度） | 半自动 |
 | **Mac 插 USB** | `scripts/mac/push-kit.sh` + `adb shell su -c 'sh kit.sh all'` | 手动 |
 
-> **两套自启互斥**：方案 A 和方案 B 都会在 BOOT_COMPLETED 后 `kill system_server` 一次。framework 重启会让 Termux/StepX Kit 被杀、BOOT_COMPLETED 重播，**任何一方第二次触发都不得再次重启**——否则 5 分钟内累计多次就会触发 Rescue Party（弹"恢复出厂 / 再试一次"，实测 12-02 发生过）。`kit.sh restart_framework` 有两道闸：按 boot_id 的锁文件 + "GMS 已挂载则跳过"，所以 `kit.sh gms` 在同一次开机重复调用是安全的 no-op；但请不要同时启用两套自启。
+> **APK 的自启组件已在 v1.3.1 删除**（此前方案 A 和方案 B 都会在 BOOT_COMPLETED 后 `kill system_server`，两套同开撞过 Rescue Party）。framework 重启会让 Termux/StepX Kit 被杀、BOOT_COMPLETED 重播，**任何一方第二次触发都不得再次重启**——否则 5 分钟内累计多次就会触发 Rescue Party（弹"恢复出厂 / 再试一次"，实测 12-02 发生过）。`kit.sh restart_framework` 仍保留两道闸：按 boot_id 的锁文件 + "GMS 已挂载则跳过"，所以 `kit.sh gms` 在同一次开机重复调用是安全的 no-op。
 
 > 软重启（`kill system_server`）的副作用（audioserver/cameraserver/media/netd/wificond 连带重启）在**开机后立刻、还没人用相机/播视频时**做基本无感；10 月"Termux:Boot + DFRoot 自启"就是这样。手机自启方案把它放回这个时机。
 
@@ -155,7 +154,7 @@ BOOT_COMPLETED → Termux:Boot 跑 `~/.termux/boot/stepx-selfroot.sh` → `selfr
 
 ### 5.3 StepX Kit APK 的角色（可选）
 
-方案 B 下 APK **不再需要**。它仍可用于：首次释放 300 MB 资源（省去电脑推）、装 SukiSU Nova、手动按钮带实时进度。如果装了 APK，**不要**在 StepOS 里给它开自启动（和方案 B 撞车，见 §2）。
+方案 B 下 APK **不再需要**。它仍可用于：首次释放资源（省去电脑推）、装 SukiSU Nova、手动按钮带实时进度。v1.3.1 起 APK 已不含任何自启组件，装了也不会和 Termux 撞车。
 
 ## 6. StepX Kit APK（手机端，可选）
 
@@ -165,7 +164,7 @@ BOOT_COMPLETED → Termux:Boot 跑 `~/.termux/boot/stepx-selfroot.sh` → `selfr
 
 **shell 域的来路（v1.2 起）**：优先 **本机 adb 回环** —— App 内置一个最小 adb 客户端（`AdbClient.java`：CNXN/AUTH/OPEN/WRTE，RSA 密钥自管理），连 `127.0.0.1`/`::1`:5555 上由 `persist.adb.tcp.port` 开出来的 adbd；没有则回退 Shizuku。
 
-**开机自启（方案 A，与方案 B 二选一）**：`BootReceiver` 在 BOOT_COMPLETED 后 45s：有 root → `kit.sh all`；没有 → 本机 adb 回环拿 shell → `fire.sh` 点火 → shell→su 跑 `install.sh`（首次）+ `kit.sh all`。需在 StepOS「自启动管理」里给 StepX Kit 开自启动。日志：`/sdcard/Android/data/com.alliskyline.stepxkit/files/auto.log`。
+**APK 不再负责开机自启**（v1.3.1 起删除了 `BootReceiver` / `AutoService` / `AutoJob` 和 `RECEIVE_BOOT_COMPLETED` / `FOREGROUND_SERVICE` 权限）：自启统一走方案 B 的 Termux，避免两套同时 `kill system_server` 撞车触发 Rescue Party。
 
 一次性前提（需 root 一次）：`adb shell su -c 'sh scripts/device/adb-tcp-enable.sh'`（= `setprop persist.adb.tcp.port 5555` + 重启 adbd；回退 `setprop persist.adb.tcp.port ""`）。
 

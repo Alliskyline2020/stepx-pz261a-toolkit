@@ -18,7 +18,7 @@ import java.util.Locale;
  * 流程状态（手动「获取临时 root」「安装 GMS」和开机自启共用），界面实时显示。
  * - 进程内单例 + 监听器：Activity 在前台时逐行刷新（步骤 ⏳→✅、提示、日志）
  * - 持久化到 getExternalFilesDir()/flow-state.txt：挂载 GMS 会软重启、App 进程被杀，重开后要能看到"本次开机自启做到哪了"
- * - 开机自启时 App 不在前台：AutoService 会尝试把 Activity 拉到前台（需系统允许后台弹出界面），同时用通知栏显示当前步骤
+ * - 开机自启已改由 Termux 负责（方案 B）；本类只服务手动按钮的进度展示
  */
 final class FlowState {
     interface Listener { void onChanged(); }
