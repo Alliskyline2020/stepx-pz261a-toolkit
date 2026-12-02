@@ -15,8 +15,8 @@ StepX PZ261A（STEPX Neo，代号 `pandora`，平台 `canoe`，SoC SM8845 / Snap
 | 型号 / 代号 | PZ261A / pandora |
 | 平台 / SoC | canoe / SM8845（Snapdragon 8 Gen 5），Adreno 829 |
 | 系统 | Android 16（SDK 36），StepOS |
-| 构建 | `BQ2A.260122.002-BP2A.250705.008/26`（2026-11-25 OTA 后） |
-| 内核 | `6.12.58-android16-6-g6eb1fd3c6de8-ab26-4k`（GKI android16-6.12，4K 页） |
+| 构建 | `BQ2A.260122.002-BP2A.250705.008`（`/26`、`/29` 等 OTA 版本） |
+| 内核 | `6.12.58-android16-6-g6eb1fd3c6de8-ab21/ab26/ab29-4k`（GKI android16-6.12，4K 页） |
 | Bootloader | 已锁（`ro.boot.flash.locked=1`，verifiedbootstate=green，AVB 强制）。ABL **没有** `oem unlock` 命令，OEM 解锁开关是摆设 |
 | adb 序列号 | `ZYPZ261A01M68R0002G`（脚本内可改） |
 
@@ -42,7 +42,7 @@ root 来路（点火必须以 shell 域运行，因为 `/dev/uhid` 只对 shell/
 
 | 方式 | 适用 | 自动化 |
 | --- | --- | --- |
-| **方案 B：Termux 自启**（12-02 起，推荐） | 无电脑、无 StepX Kit APK、不受 StepOS 自启动白名单管辖。Termux:Boot 在 BOOT_COMPLETED 跑 `selfroot.sh`：本机 adb 回环拿 shell → 点火 → `kit.sh gms` | **全自动**（首次部署用电脑跑一次 `scripts/mac/termux-install.sh`） |
+| **方案 B：Termux 自启**（推荐） | 无电脑、无 StepX Kit APK。Termux:Boot 在 BOOT_COMPLETED 跑 `selfroot.sh`：本机 adb 回环拿 shell → 点火 → `kit.sh gms`（需配置 `hips_service` IFW 白名单） | **全自动**（首次部署跑一次 `scripts/mac/termux-install.sh`） |
 | **StepX Kit APK → 两个按钮** | 手动：释放资源 → 装 SukiSU Nova → 点火；安装 GMS（带实时进度） | 半自动 |
 | **Mac 插 USB** | `scripts/mac/push-kit.sh` + `adb shell su -c 'sh kit.sh all'` | 手动 |
 
@@ -128,16 +128,21 @@ python3 -c "print(format(3880794273016162777,'x'))"                      # → �
 
 ## 5. 方案 B：Termux 自启（推荐，不需要 StepX Kit APK）
 
-Termux 是普通 App，打不开 `/dev/uhid`，但它能跑 `adb`：连到本机 adbd（`persist.adb.tcp.port=5555`，Termux 的 adb 密钥在本 ROM 会被自动接受）→ 拿到 shell 域 → 点火 → shell→su 跑 `kit.sh`。Termux:Boot 不受 StepOS 自启动白名单管辖，比 APK 自启稳。
+Termux 是普通 App，打不开 `/dev/uhid`，但它能跑 `adb`：连到本机 adbd（`persist.adb.tcp.port=5555`，Termux 的 adb 密钥在本 ROM 会被自动接受）→ 拿到 shell 域 → 点火 → shell→su 跑 `kit.sh`。
+
+**注意事项**：
+- **同源签名**：`com.termux` 与 `com.termux.boot` 共享 `sharedUserId="com.termux"`，必须来自同一签名源（均用 GitHub Releases 版，或均用 F-Droid 版），混用会报错 `INSTALL_FAILED_SHARED_USER_INCOMPATIBLE`（安装器提示「不兼容」）。
+- **USB 安装拦截**：StepOS 默认开启 `usb_install_item_switch` 时，`adb install` 会返回 `INSTALL_FAILED_USER_RESTRICTED`，需将 APK 推到 `/sdcard/Download/` 后在手机文件管理器中点击安装。
+- **StepOS 后台拦截**：`CommonInterception` 会拦截未加白名单的 `com.termux.boot/.BootJobService`（`Intercept = 15 | Job or sync is forbidden`），`termux-install.sh` 会自动通过 `hips_service` 写入 IFW 放行规则（`/data/system/ifw/ifw.runtime`）及 `deviceidle` 白名单。
 
 ### 5.1 首次部署（电脑，一次）
 
 ```bash
-# 前提：手机已 root（su 可用；首次点火仍需电脑跑一次 oneroot，见 §3）、Termux 已从 F-Droid 装好
-bash scripts/mac/termux-install.sh        # 推 kit + oneroot、装 SukiSU Nova / Termux:Boot、写 boot 脚本、开 adb 回环
+# 前提：手机已 root（su 可用；首次点火仍需电脑跑一次 oneroot，见 §3）、已同源安装 Termux 并在其内执行 pkg install android-tools
+bash scripts/mac/termux-install.sh        # 推 kit + oneroot、装 SukiSU Nova / Termux:Boot、配置 hips_service 白名单、写 boot 脚本、开 adb 回环
 ```
 
-然后手机上：打开一次 **Termux:Boot** 授权自启动；在 Termux 里 `pkg install android-tools`（提供 `adb`）；StepOS「自启动管理」给 **Termux** 开自启动。
+然后手机上：打开一次 **Termux:Boot** 授权自启动；系统「自启动管理」确认 **Termux** 与 **Termux:Boot** 均在白名单。
 
 ### 5.2 之后每次开机（全自动）
 
