@@ -9,6 +9,15 @@
 - 手机侧：`/data/local/tmp/oneroot/one.sh`（点火）、`/data/local/tmp/gms-boot-root.sh`（root 后的一切，日志 `/data/local/tmp/gms-boot.log`）
 - 卸载自动化：`launchctl bootout gui/$(id -u)/com.stepx.gms && rm ~/Library/LaunchAgents/com.stepx.gms.plist`
 
+## 12-01 晚：不需要电脑的手机自启（本机 adb 回环）
+
+软重启的连锁反应在**开机后立刻、没人用相机/播视频时**做基本无感（10 月 Termux:Boot + DFRoot 自启就是这个时机）。现在也能全自动：
+- 一次性（需 root）：`setprop persist.adb.tcp.port 5555`（[scripts/device/adb-tcp-enable.sh](../scripts/device/adb-tcp-enable.sh)）→ 每次开机 adbd 监听 TCP。
+- StepX Kit v1.2 内置最小 adb 客户端（[AdbClient.java](../app/src/com/alliskyline/stepxkit/AdbClient.java)），BOOT_COMPLETED 后 45s 自己连 `::1`/`127.0.0.1`:5555 拿 shell → 点火 → `kit.sh all`。首次连接弹「允许 USB 调试？」勾一律允许。
+- `kit.sh gms/all` 末尾 `adb-hardening` 把 adbd 收窄到 `[::1]:5555`（非 persist，每次开机自动重设）。
+- 手机端跑 `kit.sh` 必须 `setsid nohup` 脱离 App（软重启会杀掉 App → 回环连接断 → adbd 掐掉脚本），12-02 修复；之前表现为 kit.log 停在 `gms_mount=ok`、三件套 `enabled=2`、启动器没有 Play 商店。现在 `pm enable` 在 kill 之前就做。
+- 真正"不软重启装整套 GMS"没有可行方案（用户应用形态被 Play 商店 `getUserCount()`→MANAGE_USERS 否决），见工作区 `GMS-免软重启方案评估-20261201.md`。
+
 ## 今晚解决了三个真正的根因
 
 ### 1. 软重启死循环 —— audio HAL 不能在运行时重启（vendor bug）
@@ -40,8 +49,21 @@ LiteGapps 的 `mount-gms.sh` 用 overlayfs（tmpfs upper + 0 字节占位 + 逐�
 - 旧的 `gms_core_trio` 模块已 `ksud module disable`，`/data/local/tmp/rescan-gms.sh` 已加 build 守卫。
 
 ## 注意事项
+- **12-01 晚补充**：软重启（`kill system_server`）的连锁反应是结构性的（zygote 原生 SIGCHLD 处理器自杀 → onrestart 重启 audioserver/cameraserver/media/netd/wificond），不能消灭；"不软重启装整套 GMS"**没有可行方案**——用户应用形态早在 11-30 就实测过（README §6 `gapps-install.sh`），Play 商店 `MainActivity` 调 `UserManager.getUserCount()`（需 MANAGE_USERS/CREATE_USERS，均不可授予）启动即崩，StepOS EMS 记录 `EMS_JE@1796028957583` / `EMS_JE@1796051171376` 为证。能做的只有把软重启做到开机后、解锁前（Mac LaunchAgent 需先修 TCC）。完整评估见工作区根目录 `GMS-免软重启方案评估-20261201.md`。
+- Mac 侧 LaunchAgent 因 TCC（"桌面文件夹"权限）一直 `Operation not permitted`，需要把 `scripts/mac/gms-up.sh` 移出 ~/Desktop 或给 bash Full Disk Access。
 - 点火成功率不是 100%（受屏幕触摸/slab 布局影响）。失败时 `one.sh` 返回 `NEED_REBOOT`，LaunchAgent 会弹通知，重启手机再插线即可。
 - 点火期间**别碰屏幕**。
 - 解锁 BL 不通：这台 ABL 没有 `oem unlock` 命令（`unknown command`），OEM 解锁开关是摆设。
 - 11 月相册备份在 [phone_backup_20261130/](phone_backup_20261130/)；两槽位原厂镜像在 [stock_images_20261130/](stock_images_20261130/)。
 - 仍然成立的结论：Rescue Party 会在 5 分钟内 5 次启动崩溃后重启手机，级别高了会清权限/数据。以后调 GMS 时盯着 `logcat -b crash`，别让它循环。
+
+## 12-02 / 12-03：手机端自启与 Rescue Party
+
+- **Termux 自启成为主路径（方案 B）**：Termux:Boot → `scripts/termux/selfroot.sh` → 本机 adb 回环拿 shell → 点火 → `launch.sh gms`。不受 StepOS 自启动白名单管辖，不需要 StepX Kit APK。首次部署 `scripts/mac/termux-install.sh`。
+- **Rescue Party 实测触发过**：framework 重启会把 Termux / StepX Kit 杀掉 → BOOT_COMPLETED 重播 → 自启脚本第二次运行 → 再 `kill system_server`。累计几次后弹"恢复出厂 / 再试一次"。修法两层：`selfroot.sh` 按 boot_id `mkdir` 原子锁（`-f` 检查在并行启动下有竞态）；`kit.sh restart_framework` 自己也有 boot 锁 + "GMS 已挂载则跳过"。两层都在设备上验证过（`pidof system_server` 不变）。
+- **`kit.sh gms` 现在是幂等 no-op**（同一次开机重复调用安全），`gms_mount` 不再依赖 `work/.done`（重启后 bind 仍在但 `.done` 可能缺）。
+- **运行时权限缺失会让 Play 判未认证**：MindTheGapps 的 `default-permissions` 只在 PMS 首扫时应用，GMS/Play 一旦成为 `/data/app` 的 UPDATED_SYSTEM_APP 就不再应用 → GET_ACCOUNTS / READ_PHONE_STATE / POST_NOTIFICATIONS 全缺（实测 gms 只授了 0 个，补授后 128 个）。`kit.sh grant-perms` 按"已声明的运行时权限"逐个 `pm grant`，已并入 `gms`/`all` 流程。
+- **StepOSFreeze 会冻结 Termux / Termux:Boot / 代理**，表现为自启链路卡死、checkin 发不出去。`kit.sh freeze-exempt` 从系统默认配置生成 `/data/system/freeze/freeze_config.json` 并追加 skip 列表，同时 `dumpsys activity freeze whiteAdd` 立即生效。
+- **Play 保护机制认证**：侧载 GMS 不在 Google 认证库，需注册 GSF ID（gservices 里的 `android_id`，不是 SSAID）。结论由 checkin 下发且带有效期（实测 75 天），不删缓存只 `CHECKIN_NOW` 不会重新问；`scripts/mac/gms-cert-refresh.sh` 一条命令强刷。另一个坑：每次重启后挂载消失，PMS 开机扫到"系统包不见了"会**清掉三件套的 /data 数据**（`pm_critical_info: System package ... no longer exists; its data will be wiped`）→ 账号和 GSF ID 全丢。GMS/Play 自更新到 `/data/app` 并记为 `<updated-package>` 后才不再被清。
+- **网络**：checkin 走 `android.googleapis.com:443`，节点对 Google 域名 TLS 握手失败时表现为 `GetToken failed ... NetworkError` + `SSLHandshakeException: connection closed`，`CHECKIN_NOW` 看似成功实则 FAILURE。先用 `toybox nc -z -w 8 android.googleapis.com 443` 以 GMS 的 uid 测。
+

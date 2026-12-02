@@ -18,7 +18,7 @@ PKG="$ROOT/packages"; bash "$PKG/assemble.sh" >/dev/null   # 重组被切分的 
 
 B="$APP/build"; rm -rf "$B"; mkdir -p "$B/apk/assets/kit/gms" "$B/apk/assets/oneroot" "$B/apk/lib/arm64-v8a" "$B/obj" "$B/dex" "$ROOT/dist"
 # --- assets ---
-cp "$ROOT/scripts/device/stepx-kit/kit.sh" "$APP/assets/kit/install.sh" "$B/apk/assets/kit/"
+cp "$ROOT/scripts/device/stepx-kit/kit.sh" "$ROOT/scripts/device/stepx-kit/launch.sh" "$APP/assets/kit/install.sh" "$B/apk/assets/kit/"
 cp -a "$ROOT/scripts/device/stepx-kit/gms/." "$B/apk/assets/kit/gms/"
 cp -a "$PKG/gms/." "$B/apk/assets/gms/"; rm -f "$B"/apk/assets/gms/product/priv-app/GmsCore/GmsCore.apk.part-*
 mkdir -p "$B/apk/assets/manager"; cp -f "$PKG/manager/sukisu-nova.apk" "$B/apk/assets/manager/"
@@ -33,7 +33,10 @@ grep -q 'D=${D:-' "$B/apk/assets/oneroot/one.sh" || { echo "one.sh 补丁失败"
 cp "$PKG/oneroot/exp" "$B/apk/lib/arm64-v8a/libstepx_exp.so"   # App 数据目录禁止 exec，必须走 nativeLibraryDir
 # --- resources + manifest ---
 aapt2 compile --dir "$APP/res" -o "$B/res.zip"
-aapt2 link -o "$B/base.apk" -I "$PLAT" --manifest "$APP/AndroidManifest.xml" -R "$B/res.zip" --auto-add-overlay
+# TARGET_SDK 可调：若 app-domain-uhid-probe.sh 证明旧 targetSdk 的 App 域能开 /dev/uhid，则 TARGET_SDK=25/27/29 即可纯手机点火
+TARGET_SDK="${TARGET_SDK:-33}"
+sed -e "s/android:targetSdkVersion=\"[0-9]*\"/android:targetSdkVersion=\"$TARGET_SDK\"/" "$APP/AndroidManifest.xml" > "$B/AndroidManifest.xml"
+aapt2 link -o "$B/base.apk" -I "$PLAT" --manifest "$B/AndroidManifest.xml" -R "$B/res.zip" --auto-add-overlay
 # --- shizuku libs (Apache-2.0, Maven Central)，缺则经代理下载 ---
 mkdir -p "$APP/libs"
 for a in api aidl shared provider; do
