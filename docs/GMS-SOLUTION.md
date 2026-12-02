@@ -67,3 +67,21 @@ LiteGapps 的 `mount-gms.sh` 用 overlayfs（tmpfs upper + 0 字节占位 + 逐�
 - **Play 保护机制认证**：侧载 GMS 不在 Google 认证库，需注册 GSF ID（gservices 里的 `android_id`，不是 SSAID）。结论由 checkin 下发且带有效期（实测 75 天），不删缓存只 `CHECKIN_NOW` 不会重新问；`scripts/mac/gms-cert-refresh.sh` 一条命令强刷。另一个坑：每次重启后挂载消失，PMS 开机扫到"系统包不见了"会**清掉三件套的 /data 数据**（`pm_critical_info: System package ... no longer exists; its data will be wiped`）→ 账号和 GSF ID 全丢。GMS/Play 自更新到 `/data/app` 并记为 `<updated-package>` 后才不再被清。
 - **网络**：checkin 走 `android.googleapis.com:443`，节点对 Google 域名 TLS 握手失败时表现为 `GetToken failed ... NetworkError` + `SSLHandshakeException: connection closed`，`CHECKIN_NOW` 看似成功实则 FAILURE。先用 `toybox nc -z -w 8 android.googleapis.com 443` 以 GMS 的 uid 测。
 
+## 12-03：OTA 推到 ab29 内核后 root 失效 —— 其实不用重新适配
+
+**现象**：StepOS 更新器（`com.stepos.update`）后台自动下载了 StepAOS 1.0.2.1（`upgrade_type=ota_auto_upgrade`），重启后内核从 `ab26-4k` 变成 `ab29-4k`，`one.sh` 报 `ERR=kernel_mismatch`，Termux 自启随之失效。
+
+**调查**（无 root 下做的）：
+- `/proc/config.gz` 对 shell 可读 → 拿到 ab29 的内核 .config
+- 11-30 导出的 `boot_a.img` 是 ab21 的，`vmlinux-to-elf` 从中恢复 128,099 个 kallsyms 符号
+- ab21 .config vs ab29 .config：**8069 行 0 差异**
+- ab21 符号 vs ab26 profile：**ko-syms 260/260、profile `sym_*` 全部一致**
+
+**结论**：`abNN` 只是 Android 内核构建的 ABI 计数器，git commit（`g6eb1fd3c6de8`）不变则代码布局不变。符号地址完全沿用，只需把 profile 和 ko-syms 头里的 release 字符串改到当前值。实测改完点火一次成功（`PATCHED=260 MISSING=0`，`finit_module=0`，`ksu ready`）。
+
+**修法**：`one.sh` 的守卫从"逐字匹配 release"改为"校验系列"（`6.12.58-android16-6-g6eb1fd3c6de8-ab*-4k`）。命中已验证系列时自动把三个头的 release 改写成 `uname -r`；系列外（真的换了内核）仍然 `ERR=kernel_unverified_family` 拒绝，要求从 boot.img 重新提取符号。exp 自身的三层校验（`syms_release` / `PATCHED=n MISSING=0` / KCFI hash）是最终防线。
+
+**顺手**：关掉 StepOS 自动更新（更新器 → 右上「更新设置」），否则每次 OTA 都要重走一遍（哪怕现在只是改字符串）。
+
+**拿不到 boot.img 时的验证路径**：`/proc/config.gz` + 历史 `boot.img` 的 kallsyms 对比，可以在不 root 的情况下判断"符号是否可能变了"——config 相同 + git commit 相同 = 几乎必然相同。真正确认还是得点火一次看 `MISSING=0`。
+

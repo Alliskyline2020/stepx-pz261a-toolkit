@@ -21,13 +21,35 @@ report_su() {
 echo "MGR=$MGR"
 
 REL=$(uname -r 2>/dev/null)
-PROF_REL=$(sed -n 's/.*"release"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$D/profile.json" 2>/dev/null | head -1)
-if [ -n "$PROF_REL" ] && [ "$REL" != "$PROF_REL" ]; then
+# 内核 release 守卫。
+#
+# 实测（2026-12-03）：StepAOS 的 OTA 把 release 从 ab21 → ab26 → ab29 连推三次，但
+#   * git commit 不变（g6eb1fd3c6de8）
+#   * 内核 .config 8069 行逐字相同（IKCONFIG 嵌入，/proc/config.gz 可读）
+#   * kallsyms 恢复后 260/260 个 ko-syms 地址在 ab21 与 ab26 间完全一致
+# 所以 "abNN-4k" 只是 Android 内核构建的 ABI 计数器，不代表代码布局变化。
+# 守卫改为校验「系列」= git commit + 内核版本，而不是逐字的 abNN；
+# 真正防止符号错位的是 exp 自身的三层校验（syms_release / PATCHED=n MISSING=0 / KCFI hash）。
+#
+# 匹配到已验证系列时，把 profile 和 ko-syms 头的 release 改写成当前运行值（exp 会逐字比对这两个头）。
+FAMILY_RE='^6\.12\.58-android16-6-g6eb1fd3c6de8-ab[0-9]+-4k$'
+if ! echo "$REL" | grep -qE "$FAMILY_RE"; then
   echo "RESULT=FAIL"
-  echo "ERR=kernel_mismatch"
+  echo "ERR=kernel_unverified_family"
   echo "running=$REL"
-  echo "profile=$PROF_REL"
+  echo "hint=not in the verified 6.12.58/g6eb1fd3c6de8 family; symbols must be re-extracted from boot.img"
   exit 0
+fi
+PROF_REL=$(sed -n 's/.*"release"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$D/profile.json" 2>/dev/null | head -1)
+if [ "$REL" != "$PROF_REL" ]; then
+  # 同系列、不同 ab 号：只改头，不碰任何地址
+  for f in "$D/profile.json" "$D/profile.$MGR.json"; do
+    [ -f "$f" ] && sed -i "s/6\.12\.58-android16-6-g6eb1fd3c6de8-ab[0-9]*-4k/$REL/g" "$f"
+  done
+  for f in "$D"/ko-syms-*.txt; do
+    [ -f "$f" ] && sed -i "s/^\(# kernel_release: \)6\.12\.58-android16-6-g6eb1fd3c6de8-ab[0-9]*-4k/\1$REL/" "$f"
+  done
+  echo "NOTE=release_rebased profile=$PROF_REL -> running=$REL (same git commit; addresses kept)"
 fi
 
 echo "$MGR" > "$D/mgr" 2>/dev/null
