@@ -85,3 +85,13 @@ LiteGapps 的 `mount-gms.sh` 用 overlayfs（tmpfs upper + 0 字节占位 + 逐�
 
 **拿不到 boot.img 时的验证路径**：`/proc/config.gz` + 历史 `boot.img` 的 kallsyms 对比，可以在不 root 的情况下判断"符号是否可能变了"——config 相同 + git commit 相同 = 几乎必然相同。真正确认还是得点火一次看 `MISSING=0`。
 
+
+
+## 5. OTA 升级兼容性（2026-12-17 实测）
+
+升级到 Step AOS 1.1.0.0+（内核 ab29→ab33→ab36，同 commit `g6eb1fd3c6de8` 重编译）之后：
+
+- **临时 root 不受影响**：新旧内核 260 个 ko-syms 符号地址处机器码实质相同、节区偏移零漂移（用全量包 build-29 + 增量包还原出 ab33 boot 验证）。点火照常。
+- **HAL 补丁**：`libar-gsl.so` md5 会变（`7b4065ce…` → `f805f4e6…`），但 3 个补丁点字节不变。`kit.sh hal-patch` 的字节校验通过后照常打补丁。若未来某次 OTA 真的改了代码布局，校验会拒绝打补丁（安全，不会变砖），需要重新定位。
+- **流程**：升级重启 → 重新点火 → `kit.sh all` → GMS 恢复。数据应用形式的 GMS 三件套（`UPDATED_SYSTEM_APP`）在系统底座挂载后自动重新生效。
+- OTA 分析细节（payload 结构、哈希比对方法、PUFFDIFF 还原）见工作区 `ota/1.1.0.0-分析.md`。
