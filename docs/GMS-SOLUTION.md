@@ -95,3 +95,21 @@ LiteGapps 的 `mount-gms.sh` 用 overlayfs（tmpfs upper + 0 字节占位 + 逐�
 - **HAL 补丁**：`libar-gsl.so` md5 会变（`7b4065ce…` → `f805f4e6…`），但 3 个补丁点字节不变。`kit.sh hal-patch` 的字节校验通过后照常打补丁。若未来某次 OTA 真的改了代码布局，校验会拒绝打补丁（安全，不会变砖），需要重新定位。
 - **流程**：升级重启 → 重新点火 → `kit.sh all` → GMS 恢复。数据应用形式的 GMS 三件套（`UPDATED_SYSTEM_APP`）在系统底座挂载后自动重新生效。
 - OTA 分析细节（payload 结构、哈希比对方法、PUFFDIFF 还原）见工作区 `ota/1.1.0.0-分析.md`。
+
+## 6. 弹窗透明穿透（图层错乱）排查（2026-12-19）
+
+**症状**：所有应用的弹窗背景缺失，下层界面内容穿透到弹窗里（对话框"透明"），但弹窗文字/按钮本身渲染正常；SystemUI 通知面板/锁屏的模糊不受影响。
+
+**根因**：全局设置 `disable_window_blurs=1`（StepOS Settings 自带的开关，写入 Settings.Global）。WMS 读到它后不再为应用窗口创建 blur backdrop，而 StepOS 的对话框样式没有透明度回退 → 直接透出下层内容。这是 ROM 层设置，与本仓库的 GMS 挂载方案无关（挂载只动 priv-app 目录和权限 XML）。
+
+**修复**：
+```bash
+adb shell settings delete global disable_window_blurs
+# （如存在）adb shell settings delete global disable_blurs
+```
+已开启的弹窗不会实时恢复，重新触发一次即可。设置页里对应的开关大概率在 显示/特效 或 省电/性能 相关选项（"窗口模糊效果"之类），如果 OTA 或模式切换后又变 1，删一次即可。
+
+**排查方法备忘**（快速定位同类问题）：
+1. `settings list global | grep -iE 'blur'` / `getprop | grep -i blur`
+2. 对照测试：SystemUI 的 blur 正常（通知面板/锁屏）而应用弹窗 backdrop 缺失 → WMS 层开关问题，不是 SF/GPU 问题
+3. 用系统权限对话框做复现载体（设置里关一个权限开关即可触发提示弹窗），A/B 验证
