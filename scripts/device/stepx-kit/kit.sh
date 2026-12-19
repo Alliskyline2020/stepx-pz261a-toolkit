@@ -238,13 +238,36 @@ freeze_exempt(){
   fi
   if command -v python3 >/dev/null 2>&1 || [ -x /data/adb/ksu/bin/busybox ]; then
     # 没有 python 就用 sed 做：在 skip_freeze_list 的最后一个元素后追加
-    local add="" p
-    for p in $pkgs; do grep -q "\"$p\"" "$F.tmp" || add="$add\"$p\","; done
-    if [ -n "$add" ]; then
-      # 找 skip_freeze_list 数组，把 add 塞进最后一个 "xxx" 之后
-      sed -i "s|\(\"skip_freeze_list\"[[:space:]]*:[[:space:]]*\[\)\(.*\)\(\]\)|\1\2${add}\3|" "$F.tmp"
+    # 收集缺失包名（换行分隔），交给 awk 统一处理：单行数组 / 多行数组 / 空数组三种形态。
+    # 教训：① 配置是多行 JSON，sed 的 \[.*\] 是行匹配，永远插不进去；② adb 传输会带 \r，
+    # 让"行尾是 ["的判断失效误走 sed 分支；③ ${ins%\n} 在 mksh 里只删字面 n。故先 tr -d '\r'。
+    tr -d '\r' < "$F.tmp" > "$F.tmp2" && mv -f "$F.tmp2" "$F.tmp"
+    local missing="" p
+    for p in $pkgs; do grep -q "\"$p\"" "$F.tmp" || missing="$missing$p
+"; done
+    if [ -n "$missing" ]; then
+      MISSING="$missing" awk '
+        BEGIN { n = split(ENVIRON["MISSING"], e, "\n") }
+        { L[NR] = $0 }
+        END {
+          for (i = 1; i <= NR; i++) {
+            line = L[i]
+            if (line !~ /"skip_freeze_list"/) { print line; continue }
+            m = 0; for (j = 1; j <= n; j++) if (e[j] != "") a[++m] = e[j]
+            if (m == 0) { print line; continue }
+            if (line ~ /\][ \t]*$/) {          # 单行数组 "skip_freeze_list": [ ... ]
+              add = ""
+              for (j = 1; j <= m; j++) add = add " \"" a[j] "\","
+              sub(/\]/, add " ]", line); print line
+            } else {                            # 多行数组
+              print line
+              k = i + 1; while (k <= NR && L[k] ~ /^[ \t]*$/) k++
+              empty = (k <= NR && L[k] ~ /^[ \t]*\]/)
+              for (j = 1; j <= m; j++) print "    \"" a[j] "\"" ((j < m || !empty) ? "," : "")
+            }
+          }
+        }' "$F.tmp" > "$F.tmp2" && mv -f "$F.tmp2" "$F.tmp"
     fi
-    sed -i 's|"version"[[:space:]]*:[[:space:]]*"[0-9]*"|"version": "20261219"|' "$F.tmp"
     mv -f "$F.tmp" "$F"; chown system:system "$F"; chmod 644 "$F"; restorecon "$F" 2>/dev/null
     log "freeze_exempt=ok (skip list written; takes effect on next boot, runtime whiteAdd applied now)"
   else
