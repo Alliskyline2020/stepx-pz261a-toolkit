@@ -25,33 +25,43 @@
 set -u
 KIT=$(cd "$(dirname "$0")" 2>/dev/null && pwd); [ -f "$KIT/kit.sh" ] || KIT=/data/local/tmp/stepx-kit
 G="$KIT/gms"; W="$KIT/work"; H="$KIT/hal"; L="$KIT/kit.log"
-PATCHED_MD5=7b4065ce154f92fda97cb4464edf69a3
+# 旧常量 PATCHED_MD5=7b4065ce… 已废弃（整文件 md5 不再作为判定，见 hal_patch 注释）
 NS=/data/adb/ksu/bin/busybox
 log(){ echo "$(date '+%F %T') $*" >> "$L" 2>/dev/null; echo "$*"; }
 die(){ log "RESULT=FAIL $*"; exit 1; }
 need_root(){ [ "$(id -u)" = 0 ] || die need_root; }
 
 # ---------- HAL 补丁 ----------
-hal_patched_now(){ md5sum /vendor/lib64/libar-gsl.so 2>/dev/null | grep -q "$PATCHED_MD5"; }
+# 权威判定 = 3 个补丁点的字节（原始 01040054/e80f40b9/20050034，补丁后 1f2003d5/28008052/29000014）。
+# 不要用整文件 md5 判定：OTA 会重编译 vendor 库（md5 变化但补丁点字节不变）。实测教训：
+# ① 12-17 升级后靠旧缓存（旧库生成的 patched lib）才通过——旧快照盖新库，同一类错误；
+# ② 若缓存缺席，旧逻辑会在"补丁后 md5 不等于 PATCHED_MD5"处误拒合法补丁。
+# 缓存必须记录生成时的源库 md5（.source_md5），源库变化即重新生成。
 hex4(){ dd if="$1" bs=1 skip=$2 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n'; }
+file_patched(){ local f=$1
+  [ "$(hex4 "$f" 0x326e0)" = "1f2003d5" ] && [ "$(hex4 "$f" 0x326e4)" = "28008052" ] && [ "$(hex4 "$f" 0x32714)" = "29000014" ]
+}
+hal_patched_now(){ file_patched /vendor/lib64/libar-gsl.so; }
 hal_patch(){
   need_root
   local SRC=/vendor/lib64/libar-gsl.so DST=$H/libar-gsl-patched.so
-  if [ -f "$DST" ] && [ "$(md5sum "$DST" | cut -d' ' -f1)" = "$PATCHED_MD5" ]; then log "hal_patch=ok cached"; return 0; fi
+  local m0; m0=$(md5sum "$SRC" | cut -d' ' -f1)
+  if [ -f "$DST" ] && [ -f "$H/.source_md5" ] && [ "$(cat "$H/.source_md5" 2>/dev/null)" = "$m0" ] && file_patched "$DST"; then
+    log "hal_patch=ok cached (src_md5=$m0)"; return 0
+  fi
   mkdir -p "$H"; cp -f "$SRC" "$DST" || die "cannot read $SRC"
-  local m0; m0=$(md5sum "$DST" | cut -d' ' -f1)
-  if [ "$m0" = "$PATCHED_MD5" ]; then log "hal_patch=ok (stock path already carries patched lib)"; chown 0:0 "$DST"; chmod 644 "$DST"; chcon u:object_r:vendor_file:s0 "$DST" 2>/dev/null; return 0; fi
   # 校验原始指令（file offset == VMA，r-x 段 off 0x14000 = vaddr 0x14000）
-  [ "$(hex4 "$DST" 0x326e0)" = "01040054" ] || { rm -f "$DST"; die "libar-gsl bytes @0x326e0 differ (OTA? do not patch)"; }
-  [ "$(hex4 "$DST" 0x326e4)" = "e80f40b9" ] || { rm -f "$DST"; die "libar-gsl bytes @0x326e4 differ (OTA? do not patch)"; }
-  [ "$(hex4 "$DST" 0x32714)" = "20050034" ] || { rm -f "$DST"; die "libar-gsl bytes @0x32714 differ (OTA? do not patch)"; }
+  [ "$(hex4 "$DST" 0x326e0)" = "01040054" ] || { rm -f "$DST"; die "libar-gsl bytes @0x326e0 differ (OTA changed code layout? do not patch)"; }
+  [ "$(hex4 "$DST" 0x326e4)" = "e80f40b9" ] || { rm -f "$DST"; die "libar-gsl bytes @0x326e4 differ (OTA changed code layout? do not patch)"; }
+  [ "$(hex4 "$DST" 0x32714)" = "20050034" ] || { rm -f "$DST"; die "libar-gsl bytes @0x32714 differ (OTA changed code layout? do not patch)"; }
   printf '\x1f\x20\x03\xd5' | dd of="$DST" bs=1 seek=$((0x326e0)) conv=notrunc 2>/dev/null   # b.ne -> nop
   printf '\x28\x00\x80\x52' | dd of="$DST" bs=1 seek=$((0x326e4)) conv=notrunc 2>/dev/null   # ldr w8,[sp,#0xc] -> mov w8,#1
   printf '\x29\x00\x00\x14' | dd of="$DST" bs=1 seek=$((0x32714)) conv=notrunc 2>/dev/null   # cbz w0 -> b 0x327b8
-  local m; m=$(md5sum "$DST" | cut -d' ' -f1)
-  [ "$m" = "$PATCHED_MD5" ] || { log "WARN patched md5=$m (expected $PATCHED_MD5): libar-gsl version differs, refusing"; rm -f "$DST"; die "md5 mismatch after patch"; }
+  # 补丁后按补丁点字节验证（不看整文件 md5）
+  file_patched "$DST" || { rm -f "$DST"; die "patch verify failed"; }
+  printf '%s\n' "$m0" > "$H/.source_md5"; chown 0:0 "$H/.source_md5"
   chown 0:0 "$DST"; chmod 644 "$DST"; chcon u:object_r:vendor_file:s0 "$DST" 2>/dev/null
-  log "hal_patch=ok md5=$m"
+  log "hal_patch=ok src_md5=$m0"
 }
 hal_bind(){
   need_root; [ -f "$H/libar-gsl-patched.so" ] || hal_patch
