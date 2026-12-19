@@ -209,7 +209,9 @@ grant_runtime_perms(){
 # StepOSFreeze 豁免：/data/system/freeze/freeze_config.json（version 须 >= /system_ext 默认，否则被忽略）。
 # 微服务型应用（microG / Termux / Termux:Boot / 代理）被冻结后 provider 调用超时，表现为 ReVanced 掉音轨、
 # 自启链路卡死、checkin 发不出去。做法：复制系统默认配置 → 追加 skip_freeze_list → 抬 version 写回。
-# 立即生效用 dumpsys activity freeze whiteAdd；持久生效靠这个文件。幂等，不覆盖已有配置（手动改过的保留）。
+# 立即生效用 dumpsys activity freeze whiteAdd；持久生效靠这个文件。幂等：对已存在的配置就地补写
+# 缺失的包名（不整体覆盖，手动加过的条目保留）——否则老版本脚本生成的配置永远缺新包名
+# （实测教训：skip_freeze_list 只有 com.termux，com.termux.boot 开机即被 StepOSFreeze 冻结，自启链卡死）。
 freeze_exempt(){
   need_root
   local D=/data/system/freeze
@@ -217,21 +219,24 @@ freeze_exempt(){
   local S=/system_ext/etc/freeze/freeze_config.json
   local pkgs="com.termux com.termux.boot app.revanced.android.gms app.revanced.android.youtube com.follow.clash"
   for p in $pkgs; do dumpsys activity freeze whiteAdd $p >/dev/null 2>&1; done
-  if [ -f "$F" ]; then log "freeze_exempt=already (keeping existing $F)"; return 0; fi
-  [ -f "$S" ] || { log "freeze_exempt=skip (no system default at $S; runtime whiteAdd applied)"; return 0; }
-  mkdir -p "$D"
+  # 无持久配置时从系统默认复制生成；有就直接进入补写分支
+  if [ ! -f "$F" ]; then
+    [ -f "$S" ] || { log "freeze_exempt=skip (no system default at $S; runtime whiteAdd applied)"; return 0; }
+    mkdir -p "$D"; cp -f "$S" "$F.tmp"
+  else
+    cp -f "$F" "$F.tmp"
+  fi
   if command -v python3 >/dev/null 2>&1 || [ -x /data/adb/ksu/bin/busybox ]; then
     # 没有 python 就用 sed 做：在 skip_freeze_list 的最后一个元素后追加
-    cp -f "$S" "$F.tmp"
     local add="" p
     for p in $pkgs; do grep -q "\"$p\"" "$F.tmp" || add="$add\"$p\","; done
     if [ -n "$add" ]; then
       # 找 skip_freeze_list 数组，把 add 塞进最后一个 "xxx" 之后
       sed -i "s|\(\"skip_freeze_list\"[[:space:]]*:[[:space:]]*\[\)\(.*\)\(\]\)|\1\2${add}\3|" "$F.tmp"
     fi
-    sed -i 's|"version"[[:space:]]*:[[:space:]]*"[0-9]*"|"version": "20261202"|' "$F.tmp"
+    sed -i 's|"version"[[:space:]]*:[[:space:]]*"[0-9]*"|"version": "20261219"|' "$F.tmp"
     mv -f "$F.tmp" "$F"; chown system:system "$F"; chmod 644 "$F"; restorecon "$F" 2>/dev/null
-    log "freeze_exempt=ok (system default + skip list; takes effect on next boot, runtime whiteAdd applied now)"
+    log "freeze_exempt=ok (skip list written; takes effect on next boot, runtime whiteAdd applied now)"
   else
     log "freeze_exempt=skip (no tool to edit json; runtime whiteAdd applied)"
   fi
