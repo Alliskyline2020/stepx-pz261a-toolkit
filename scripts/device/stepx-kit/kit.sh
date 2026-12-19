@@ -68,18 +68,35 @@ gms_umount(){
   for d in $TARGETS; do mountpoint -q "$d" 2>/dev/null && umount -l "$d" 2>/dev/null && log "umount $d"; done
 }
 copy_orig(){ [ -d "$W/$2" ] && [ "$(ls "$W/$2" 2>/dev/null | wc -l)" -ge 1 ] && return 0; mkdir -p "$W"; if [ -d "$1" ]; then log "copy $1"; cp -a "$1" "$W/$2" || die "copy $1"; else mkdir -p "$W/$2"; fi; }
+sync_work_version(){
+  local CUR_FP; CUR_FP=$(getprop ro.build.fingerprint)
+  local OLD_FP=""; [ -f "$W/.build_fingerprint" ] && OLD_FP=$(cat "$W/.build_fingerprint" 2>/dev/null)
+  if [ -d "$W" ] && [ "$OLD_FP" != "$CUR_FP" ]; then
+    log "work_stale old_fp=${OLD_FP:-missing} new_fp=$CUR_FP; rebuilding $W"
+    rm -rf "$W" || die "rm stale $W"
+  fi
+}
 gms_mount(){
   need_root
   [ -f "$G/product/priv-app/GmsCore/GmsCore.apk" ] && [ -f "$G/product/priv-app/Phonesky/Phonesky.apk" ] && [ -f "$G/system_ext/priv-app/GoogleServicesFramework/GoogleServicesFramework.apk" ] || die "gms pkg missing (put MindTheGapps trio under $KIT/gms)"
-  if mountpoint -q /product/priv-app; then log "gms_mount=already"; GMS_MOUNT_FRESH=0; return 0; fi
+  local CUR_FP; CUR_FP=$(getprop ro.build.fingerprint)
+  local OLD_FP=""; [ -f "$W/.build_fingerprint" ] && OLD_FP=$(cat "$W/.build_fingerprint" 2>/dev/null)
+  if mountpoint -q /product/priv-app; then
+    if [ "$OLD_FP" = "$CUR_FP" ]; then
+      log "gms_mount=already"; GMS_MOUNT_FRESH=0; return 0
+    fi
+    log "gms_mount=stale_mounted old_fp=${OLD_FP:-missing} new_fp=$CUR_FP; remounting"
+  fi
   GMS_MOUNT_FRESH=1
   gms_umount
+  sync_work_version
   copy_orig /product/priv-app              product_privapp
   copy_orig /system_ext/priv-app           systemext_privapp
   copy_orig /product/etc/permissions       product_perms
   copy_orig /system_ext/etc/permissions    systemext_perms
   copy_orig /product/etc/sysconfig         product_sysconfig
   copy_orig /product/etc/default-permissions product_defaultperms
+  printf '%s\n' "$CUR_FP" > "$W/.build_fingerprint" || die "write .build_fingerprint"
   mkdir -p "$W/product_privapp/GmsCore" "$W/product_privapp/Phonesky" "$W/systemext_privapp/GoogleServicesFramework" "$W/product_sysconfig" "$W/product_defaultperms"
   cp -f "$G/product/priv-app/GmsCore/GmsCore.apk" "$W/product_privapp/GmsCore/" || die "cp GmsCore"
   cp -f "$G/product/priv-app/Phonesky/Phonesky.apk" "$W/product_privapp/Phonesky/" || die "cp Phonesky"
@@ -240,6 +257,9 @@ status(){
   echo "kit_dir=$KIT"
   echo "uid=$(id -u)"
   if hal_patched_now; then echo "hal=patched"; else echo "hal=stock"; fi
+  local CUR_FP; CUR_FP=$(getprop ro.build.fingerprint)
+  local OLD_FP=""; [ -f "$W/.build_fingerprint" ] && OLD_FP=$(cat "$W/.build_fingerprint" 2>/dev/null)
+  [ "$OLD_FP" = "$CUR_FP" ] && echo "work_fp_match=yes" || echo "work_fp_match=no"
   for d in $TARGETS; do if mountpoint -q "$d" 2>/dev/null; then echo "mount_${d#/}=yes"; else echo "mount_${d#/}=no"; fi; done | tr '/' '_'
   for p in com.google.android.gsf com.google.android.gms com.android.vending; do echo "pkg_$p=$(pm path $p 2>/dev/null | head -1)"; done
   echo "ss_pid=$(pidof system_server 2>/dev/null) hal_pid=$(pidof audiohalservice.qti 2>/dev/null) boot_completed=$(getprop sys.boot_completed)"
